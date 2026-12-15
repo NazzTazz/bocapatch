@@ -6,6 +6,9 @@ import android.nfc.Tag
 import android.nfc.tech.Ndef
 import java.io.IOException
 
+/** Le tag ne contient aucun enregistrement (écriture interrompue, le plus souvent). */
+class EmptyTagException : IOException("Tag vide : rescannez sans bouger le téléphone")
+
 /** Lecture / écriture de l'enregistrement NDEF des machines. */
 object NfcIo {
     private const val MIME = "application/octet-stream"
@@ -23,7 +26,8 @@ object NfcIo {
 
     /** Relit réellement le tag (pas le cache Android). */
     fun read(ndef: Ndef): ByteArray {
-        val msg = ndef.ndefMessage ?: throw IOException("Tag vide")
+        val msg = ndef.ndefMessage ?: throw EmptyTagException()
+        if (msg.records.all { it.tnf == NdefRecord.TNF_EMPTY }) throw EmptyTagException()
         val rec = msg.records.firstOrNull {
             it.tnf == NdefRecord.TNF_MIME_MEDIA && String(it.type, Charsets.US_ASCII) == MIME
         } ?: throw IOException("Pas d'enregistrement Ayrton")

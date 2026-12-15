@@ -50,7 +50,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
+import android.nfc.tech.Ndef
 import java.io.File
+import java.io.IOException
 
 private sealed interface Screen {
     data object Home : Screen
@@ -171,9 +173,29 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
         buzz(result)
     }
 
+    /** Contenu d'une machine ; [repaired] = tag trouvé vide, contenu repris de la dernière sauvegarde. */
+    private class Loaded(val data: TagData, val repaired: Boolean)
+
+    private fun chipId(tag: Tag): String = tag.id.joinToString("") { "%02X".format(it) }
+
+    /**
+     * Lit la machine et met à jour sa sauvegarde. Si le tag est vide (écriture interrompue),
+     * repart du dernier contenu valide connu pour cette puce.
+     */
+    private fun load(tag: Tag, ndef: Ndef): Loaded = try {
+        val data = Codec.parse(NfcIo.read(ndef))
+        store.remember(chipId(tag), Codec.snapshot(data))
+        Loaded(data, false)
+    } catch (e: EmptyTagException) {
+        val saved = store.cachedPayload(chipId(tag))
+            ?: throw IOException("Tag vide, machine jamais scannée : allumez-la puis rescannez")
+        Loaded(Codec.parse(saved), true)
+    }
+
     /** Mode chaîne : applique le dataset choisi à la machine scannée. */
     private fun pushDataset(tag: Tag, ds: Dataset): Outcome = NfcIo.session(tag) { ndef ->
-        val data = Codec.parse(NfcIo.read(ndef))
+        val loaded = load(tag, ndef)
+        val data = loaded.data
         val id = store.machines[data.uid]
         if (id == null) {
             runOnUiThread { unknownUid = data.uid }
@@ -184,9 +206,11 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
             val row = store.table(ds)[id]
             val cur = data.settings
             val target = Settings(row?.address ?: cur.address, row?.universe ?: cur.universe, ds.signal, row?.mode ?: cur.mode)
-            if (target == cur) return@session Outcome.Same(id, describe(data.profile, cur))
-            NfcIo.writeVerified(ndef, Codec.build(data, target, System.currentTimeMillis() / 1000))
-            Outcome.Ok(id, describe(data.profile, target))
+            if (target == cur && !loaded.repaired) return@session Outcome.Same(id, describe(data.profile, cur))
+            val out = Codec.build(data, target, System.currentTimeMillis() / 1000)
+            NfcIo.writeVerified(ndef, out)
+            store.remember(chipId(tag), out)
+            Outcome.Ok(id, (if (loaded.repaired) "Tag réparé · " else "") + describe(data.profile, target))
         } catch (e: Exception) {
             Outcome.Error(id, e.message ?: e.javaClass.simpleName)
         }
@@ -194,7 +218,8 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
 
     /** Mode manuel : premier scan = lecture, puis écriture au scan suivant une fois armé. */
     private fun manualTag(tag: Tag): Outcome = NfcIo.session(tag) { ndef ->
-        val data = Codec.parse(NfcIo.read(ndef))
+        val loaded = load(tag, ndef)
+        val data = loaded.data
         val id = store.machines[data.uid]
         val edit = manual
         if (edit == null || !edit.armed) {
@@ -202,7 +227,9 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
             runOnUiThread {
                 manual = ManualEdit(data.uid, id, data.profile, s.address.toString(), s.universe.toString(), s.signal, s.mode)
             }
-            return@session Outcome.Info("Lu : ${describe(data.profile, s)}")
+            return@session Outcome.Info(
+                (if (loaded.repaired) "Tag vide, dernières valeurs connues : " else "Lu : ") + describe(data.profile, s)
+            )
         }
         if (edit.uid != data.uid) return@session Outcome.Error(id, "Ce n'est pas la machine lue (${edit.uid})")
         try {
@@ -211,13 +238,15 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                 edit.universe.toIntOrNull() ?: throw CodecException("Univers invalide"),
                 edit.signal, edit.mode,
             )
-            if (target == data.settings) {
+            if (target == data.settings && !loaded.repaired) {
                 runOnUiThread { manual = edit.copy(armed = false) }
                 return@session Outcome.Same(id ?: 0, describe(data.profile, target))
             }
-            NfcIo.writeVerified(ndef, Codec.build(data, target, System.currentTimeMillis() / 1000))
+            val out = Codec.build(data, target, System.currentTimeMillis() / 1000)
+            NfcIo.writeVerified(ndef, out)
+            store.remember(chipId(tag), out)
             runOnUiThread { manual = edit.copy(armed = false) }
-            Outcome.Ok(id ?: 0, describe(data.profile, target))
+            Outcome.Ok(id ?: 0, (if (loaded.repaired) "Tag réparé · " else "") + describe(data.profile, target))
         } catch (e: Exception) {
             Outcome.Error(id, e.message ?: e.javaClass.simpleName)
         }

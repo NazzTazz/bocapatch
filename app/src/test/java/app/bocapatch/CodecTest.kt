@@ -46,6 +46,19 @@ class CodecTest {
     }
 
     @Test
+    fun snapshotIsSelfContainedAndReparsable() {
+        val original = Codec.parse(machine)
+        val snap = Codec.snapshot(original)
+        assertEquals(156, snap.size)
+        val again = Codec.parse(snap)
+        assertEquals(original.uid, again.uid)
+        assertEquals(original.settings, again.settings)
+        // Réparation : repartir de la sauvegarde donne le même résultat que repartir du tag d'origine.
+        val s = Settings(1, 1, Signal.ARTNET, 1)
+        assertArrayEquals(Codec.build(original, s, 42L), Codec.build(again, s, 42L))
+    }
+
+    @Test
     fun buildMatchesOfficialAppByteForByte() {
         val out = Codec.build(Codec.parse(machine), Settings(300, 77, Signal.WDMX, 1), 0x6B2114E9L)
         assertArrayEquals(official, out)

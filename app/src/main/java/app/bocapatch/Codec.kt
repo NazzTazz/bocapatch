@@ -114,6 +114,16 @@ object Codec {
         return TagData(payload, profile)
     }
 
+    /**
+     * Copie autonome de la zone inscriptible, CRC recalculé : sert de sauvegarde pour
+     * réparer un tag retrouvé vide. Relisible par [parse].
+     */
+    fun snapshot(tag: TagData): ByteArray {
+        val out = tag.payload.copyOf(tag.profile.writeLen)
+        putU32(out, OFF_CRC, crc32Mpeg2(out, 5, out.size))
+        return out
+    }
+
     /** Construit les octets à écrire, exactement comme l'app officielle. */
     fun build(tag: TagData, s: Settings, unixTime: Long): ByteArray {
         val p = tag.profile

@@ -19,13 +19,31 @@ data class TableRow(val universe: Int, val address: Int, val mode: Int)
  * Données de l'app, persistées dans un seul fichier JSON lisible et éditable sur PC :
  * {
  *   "machines": { "4179:0001E2B5": 101, ... },
- *   "datasets": { "ARTNET": { "101": {"universe": 0, "address": 1, "mode": 1}, ... }, "DMX": {...}, "WDMX": {...} }
+ *   "datasets": { "ARTNET": { "101": {"universe": 0, "address": 1, "mode": 1}, ... }, "DMX": {...}, "WDMX": {...} },
+ *   "tags": { "<n° de série de la puce NFC>": "<dernier contenu valide, en hexa>" }
  * }
  */
 class Store(private val file: File) {
     /** UID RDM -> mon id (101..120 spots, 201..216 washes). */
     val machines: SnapshotStateMap<String, Int> = mutableStateMapOf()
     val tables: Map<Dataset, SnapshotStateMap<Int, TableRow>> = Dataset.entries.associateWith { mutableStateMapOf<Int, TableRow>() }
+
+    /** N° de série de la puce NFC -> dernier contenu valide (hexa). Sert à réparer un tag vide. */
+    private val chips = HashMap<String, String>()
+
+    @Synchronized
+    fun cachedPayload(chip: String): ByteArray? =
+        chips[chip]?.let { h -> ByteArray(h.length / 2) { h.substring(it * 2, it * 2 + 2).toInt(16).toByte() } }
+
+    /** Mémorise le contenu valide d'une puce ; n'écrit le fichier que s'il a changé. */
+    @Synchronized
+    fun remember(chip: String, payload: ByteArray) {
+        val h = payload.joinToString("") { "%02X".format(it) }
+        if (chips[chip] != h) {
+            chips[chip] = h
+            save()
+        }
+    }
 
     fun table(ds: Dataset): SnapshotStateMap<Int, TableRow> = tables.getValue(ds)
 
@@ -56,10 +74,12 @@ class Store(private val file: File) {
         table(Dataset.DMX).putAll(plan)
     }
 
+    @Synchronized
     fun save() {
         file.writeText(toJson().toString(2))
     }
 
+    @Synchronized
     fun toJson(): JSONObject {
         val m = JSONObject()
         machines.toSortedMap().forEach { (uid, id) -> m.put(uid, id) }
@@ -71,10 +91,13 @@ class Store(private val file: File) {
             }
             d.put(ds.name, t)
         }
-        return JSONObject().put("machines", m).put("datasets", d)
+        val t = JSONObject()
+        chips.toSortedMap().forEach { (chip, hex) -> t.put(chip, hex) }
+        return JSONObject().put("machines", m).put("datasets", d).put("tags", t)
     }
 
     /** Remplace tout le contenu. Lève une exception si le JSON est mal formé, sans rien modifier. */
+    @Synchronized
     fun fromJson(o: JSONObject) {
         val newMachines = mutableMapOf<String, Int>()
         o.optJSONObject("machines")?.let { m -> m.keys().forEach { newMachines[it.uppercase()] = m.getInt(it) } }
@@ -87,6 +110,12 @@ class Store(private val file: File) {
                 }
             }
             rows
+        }
+        // Les sauvegardes de tags ne sont remplacées que si le fichier en contient.
+        o.optJSONObject("tags")?.let { t ->
+            val newChips = HashMap<String, String>()
+            t.keys().forEach { newChips[it] = t.getString(it) }
+            chips.clear(); chips.putAll(newChips)
         }
         machines.clear(); machines.putAll(newMachines)
         for (ds in Dataset.entries) { table(ds).clear(); table(ds).putAll(newTables.getValue(ds)) }

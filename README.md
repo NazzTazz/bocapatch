@@ -10,6 +10,9 @@ machine éteinte ou allumée. Elle reproduit ce qu'écrit l'app officielle Ayrto
    - Fond **vert** + id : écrit et relu à l'identique.
    - Fond **bleu** + id : la machine avait déjà les bons réglages, rien n'est écrit.
    - Fond **rouge** : échec d'écriture ou relecture différente. Rescanner.
+   - Tag retrouvé vide (écriture interrompue) : l'app le reconstruit à partir de la dernière
+     sauvegarde de cette machine et y applique le dataset. Si la machine n'a jamais été scannée,
+     l'allumer pour qu'elle réécrive son tag.
    - UID inconnu : l'app demande « mon id » (101-120 spots, 201-216 washes), l'enregistre,
      puis il faut rescanner la machine pour écrire.
 3. **Tables** : pour chaque dataset, une ligne par id (univers, adresse, mode).
