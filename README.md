@@ -32,7 +32,7 @@ Nando 502 Wash 0 = Standard, 1 = Basic, 2 = Extend Ring, 3 = Extend Pixel.
 
 ## Compiler
 
-Chaque push sur `main` compile l'APK via GitHub Actions : onglet Actions, dernier run, artefact `bocapatch-apk`.
+Chaque push sur `main` compile l'APK via GitHub Actions : l'APK est publié dans la release `latest` (fichier `bocapatch.apk`).
 En local : ouvrir le dossier dans Android Studio (Koala ou plus récent).
 Si Android Studio réclame le wrapper Gradle, le laisser le régénérer (Gradle 8.7).
 Tests du codec : `./gradlew test`.
