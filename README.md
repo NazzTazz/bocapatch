@@ -8,6 +8,7 @@ machine éteinte ou allumée. Elle reproduit ce qu'écrit l'app officielle Ayrto
 1. Choisir un dataset : **Art-Net**, **DMX filaire** ou **WDMX sans fil**.
 2. Scanner les machines à la chaîne.
    - Fond **vert** + id : écrit et relu à l'identique.
+   - Fond **bleu** + id : la machine avait déjà les bons réglages, rien n'est écrit.
    - Fond **rouge** : échec d'écriture ou relecture différente. Rescanner.
    - UID inconnu : l'app demande « mon id » (101-120 spots, 201-216 washes), l'enregistre,
      puis il faut rescanner la machine pour écrire.

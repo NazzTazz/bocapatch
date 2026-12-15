@@ -62,6 +62,8 @@ private sealed interface Screen {
 private sealed interface Outcome {
     data object Idle : Outcome
     data class Ok(val id: Int, val detail: String) : Outcome
+    /** La machine avait déjà les bons réglages : rien n'a été écrit. */
+    data class Same(val id: Int, val detail: String) : Outcome
     data class Error(val id: Int?, val message: String) : Outcome
     data class Info(val message: String) : Outcome
 }
@@ -80,6 +82,7 @@ private data class ManualEdit(
 
 private val GREEN = Color(0xFF1B8E3A)
 private val RED = Color(0xFFB3261E)
+private val BLUE = Color(0xFF1565C0)
 
 class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
 
@@ -162,7 +165,8 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
         }
         runOnUiThread {
             outcome = result
-            if (result is Outcome.Ok && result.id !in done) done.add(result.id)
+            val doneId = (result as? Outcome.Ok)?.id ?: (result as? Outcome.Same)?.id
+            if (doneId != null && doneId !in done) done.add(doneId)
         }
         buzz(result)
     }
@@ -180,6 +184,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
             val row = store.table(ds)[id]
             val cur = data.settings
             val target = Settings(row?.address ?: cur.address, row?.universe ?: cur.universe, ds.signal, row?.mode ?: cur.mode)
+            if (target == cur) return@session Outcome.Same(id, describe(data.profile, cur))
             NfcIo.writeVerified(ndef, Codec.build(data, target, System.currentTimeMillis() / 1000))
             Outcome.Ok(id, describe(data.profile, target))
         } catch (e: Exception) {
@@ -206,6 +211,10 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                 edit.universe.toIntOrNull() ?: throw CodecException("Univers invalide"),
                 edit.signal, edit.mode,
             )
+            if (target == data.settings) {
+                runOnUiThread { manual = edit.copy(armed = false) }
+                return@session Outcome.Same(id ?: 0, describe(data.profile, target))
+            }
             NfcIo.writeVerified(ndef, Codec.build(data, target, System.currentTimeMillis() / 1000))
             runOnUiThread { manual = edit.copy(armed = false) }
             Outcome.Ok(id ?: 0, describe(data.profile, target))
@@ -222,6 +231,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
         v.vibrate(
             when (o) {
                 is Outcome.Ok -> VibrationEffect.createOneShot(60, VibrationEffect.DEFAULT_AMPLITUDE)
+                is Outcome.Same -> VibrationEffect.createWaveform(longArrayOf(0, 30, 60, 30), -1)
                 is Outcome.Error -> VibrationEffect.createWaveform(longArrayOf(0, 150, 100, 150, 100, 300), -1)
                 else -> VibrationEffect.createWaveform(longArrayOf(0, 40, 80, 40), -1)
             }
@@ -260,6 +270,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
         val o = outcome
         val bg = when (o) {
             is Outcome.Ok -> GREEN
+            is Outcome.Same -> BLUE
             is Outcome.Error -> RED
             else -> MaterialTheme.colorScheme.surface
         }
@@ -271,6 +282,11 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 when (o) {
                     is Outcome.Ok -> { BigId(o.id); Text(o.detail, fontSize = 18.sp, textAlign = TextAlign.Center) }
+                    is Outcome.Same -> {
+                        BigId(o.id)
+                        Text("Déjà configurée", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(o.detail, fontSize = 18.sp, textAlign = TextAlign.Center)
+                    }
                     is Outcome.Error -> {
                         if (o.id != null) BigId(o.id)
                         Text(o.message, fontSize = 20.sp, textAlign = TextAlign.Center)
@@ -404,6 +420,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
         val o = outcome
         val bg = when (o) {
             is Outcome.Ok -> GREEN
+            is Outcome.Same -> BLUE
             is Outcome.Error -> RED
             else -> MaterialTheme.colorScheme.surface
         }
@@ -439,6 +456,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
             }
             when (o) {
                 is Outcome.Ok -> Text("Écrit et relu : ${o.detail}", fontSize = 18.sp)
+                is Outcome.Same -> Text("Déjà configurée, rien écrit : ${o.detail}", fontSize = 18.sp)
                 is Outcome.Error -> Text(o.message, fontSize = 18.sp)
                 is Outcome.Info -> Text(o.message)
                 Outcome.Idle -> {}
